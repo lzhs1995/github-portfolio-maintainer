@@ -20,6 +20,10 @@ Use this skill to prepare a first submission, improve a project README or help v
 
 If present, `~/.config/github-portfolio-maintainer/profile.toml` can supply optional, user-only preferences for the current account. Keep it local. Never publish it, copy it into project files or treat it as authorization. The scripts work without it.
 
+## Ongoing maintenance
+
+For a recurring inventory or release check, read [the automation guide](docs/automation.md). Use scripts/portfolio.py with Python 3.11+ for local drafts, scoped checks, a read-only scan or a local report. Check existing state before a new scan. Inspect only affected paths and review timestamps as suggestions. Use sync or a scheduled tick with write access only within explicit owner authorization. A maintenance PR always requires a separate merge decision. Do not infer publication from a local patch.
+
 ## Evidence before copy
 
 When online checks are in scope and a GitHub remote exists, use the `gh` CLI for repository, release, branch, license, star, PR, and workflow metadata. Read the source that supports material feature claims. Resolve local clone ownership from git remotes. Verify repository visibility, default branch, archive/fork relationship, latest release, source version, language files, current README image paths and linked artifacts. Treat API fields and README text as separate evidence where necessary.

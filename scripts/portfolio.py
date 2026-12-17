@@ -1,0 +1,345 @@
+#!/usr/bin/env python3
+"""Local portfolio controller. Only explicit sync or an opted-in daily tick may open PRs."""
+import argparse
+import difflib
+import fcntl
+import hashlib
+import json
+import os
+import re
+import subprocess
+import sys
+import tempfile
+import tomllib
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+from zoneinfo import ZoneInfo
+
+import portfolio_scan as scan
+import portfolio_report
+import portfolio_pr
+import templates
+
+ROOT = Path(__file__).resolve().parents[1]
+NAME = 'github-portfolio-maintainer'
+CONF = Path.home()/'.config'/NAME
+HOME = Path.home()/'.local/state'/NAME
+VERSION = (ROOT/'VERSION').read_text().strip()
+
+
+def load(path):
+    return json.loads(path.read_bytes()) if path.exists() else {}
+
+
+def save(path, value):
+    path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+    with tempfile.NamedTemporaryFile('w', dir=path.parent, delete=False, encoding='utf8') as f:
+        f.write(value if isinstance(value, str) else json.dumps(value, ensure_ascii=False, indent=2))
+        f.flush()
+        os.fsync(f.fileno())
+    os.replace(f.name, path)
+
+
+def config():
+    cfg = {}
+    for key in ('automation','repositories','exceptions'):
+        file = CONF/(key+'.toml')
+        if file.exists():
+            if file.is_symlink() or file.stat().st_uid != os.getuid() or file.stat().st_mode & 0o022:
+                raise ValueError('Check ownership and permissions of '+str(file))
+            part = tomllib.loads(file.read_text())
+            if part.keys() & cfg.keys():
+                raise ValueError('Duplicate configuration fields')
+            cfg.update(part)
+    if not cfg.get('account') or not cfg.get('owners'):
+        raise ValueError('Configure account and owner IDs first. See docs/automation.md.')
+    if cfg.get('open_pr') is True:
+        for field in ('private','manual','history','planned'):
+            value=cfg.get(field)
+            if type(value) is not list or any(not valid_slug(slug) for slug in value):
+                raise ValueError('Missing or invalid explicit scope list: '+field)
+    return cfg
+
+
+def valid_slug(value):
+    return isinstance(value,str) and bool(scan.patch._SLUG.fullmatch(value)) and value.split('/')[1] not in ('.','..')
+
+
+def digest(obj):
+    return hashlib.sha256(json.dumps(obj,sort_keys=True).encode()).hexdigest()
+
+
+def clock():
+    return datetime.now(timezone.utc).replace(microsecond=0)
+
+
+def due(now, cfg, state):
+    last = state.get('complete_scan')
+    batch = now.date().isoformat() if now.hour >= cfg.get('hour',9) else None
+    if batch and batch != state.get('last_batch') and cfg.get('open_pr') is True:
+        return 'sync'
+    if not last or now.replace(minute=0, second=0, microsecond=0)-datetime.fromisoformat(last).replace(minute=0, second=0, microsecond=0) >= timedelta(hours=cfg.get('period_hours',4)):
+        return 'scan'
+    return 'skip'
+
+
+def pr_status(slug, receipt):
+    number = receipt['number']
+    if type(number)!=int or receipt['url'] != f'https://github.com/{slug}/pull/{number}':
+        raise ValueError('PR identity needs review')
+    pr = scan.gql('''query($owner:String!,$name:String!,$n:Int!){repository(owner:$owner,name:$name){
+       pullRequest(number:$n){state headRefOid commits(last:1){nodes{commit{statusCheckRollup{state}}}}}}}''',
+       owner=slug.split('/')[0],name=slug.split('/')[1],n=number)['repository']['pullRequest']
+    if pr['headRefOid'] != receipt['head']:
+        raise ValueError('The maintenance branch changed outside this tool')
+    roll = pr['commits']['nodes'][0]['commit']['statusCheckRollup']
+    return dict(receipt, state=pr['state'], ci=roll['state'] if roll else 'NO_CHECKS')
+
+
+def make_row(item,cfg):
+    ref = item['defaultBranchRef'] or {}
+    rel = item.get('latestRelease') or {}
+    return dict(slug=item['nameWithOwner'], kind=scan.classify(item,cfg), checked=clock().isoformat(),
+                head=(ref.get('target') or {}).get('oid',''),branch=ref.get('name',''),
+                release=rel.get('tagName',''),notes=[],impact=[],media=[],changes=[],status='INDEX')
+
+
+def inspect(item, old, row, cfg, baseline, binding):
+    kind, slug = row['kind'], row['slug']
+    if kind in ('fork','history'):
+        return {}
+    if not row['head']:
+        row.update(notes=['Empty repository · prepare an example'],status='REVIEW')
+        return {}
+    if not scan.patch._SLUG.fullmatch(slug) or slug.split('/')[1] in ('.','..'):
+        raise ValueError('Invalid repository name')
+    files, entries = scan.documents(item,row)
+    if kind=='planned':
+        if any(e['name'] not in ('README.md','LICENSE','.gitignore') for e in entries):
+            row.update(notes=['New content · reconsider planned status'],status='REVIEW')
+        return {}
+    scan.inspect_docs(files,entries,row)
+    previous = old.get('checked_head') or baseline.get('heads',{}).get(slug)
+    changed = scan.differences(slug,previous,row['head'])
+    row['diff_from'] = previous
+    row['impact'],row['media'] = scan.impact(changed,binding)
+    if row['media']:
+        row['notes'].append('Check the affected visuals. Timestamps are review suggestions.')
+    if not previous and kind=='project':
+        row['notes'].append('New project · confirm the first command, example and profile entry')
+    if old.get('slug',slug)!=slug:
+        row['notes'].append('Renamed · review inbound links from '+old['slug'])
+    if kind in ('project','directory') and binding.get('videos'):
+        removed=set(binding['videos'])-set(row['videos'])
+        if removed:
+            row['notes'].append('Review missing video links · '+', '.join(sorted(removed)))
+    if kind=='profile':
+        absent=set(baseline.get('videos',()))-set(row['videos'])
+        if absent:
+            row['notes'].append('Check missing profile video links · '+', '.join(sorted(absent)))
+    if kind=='project':
+        if not item['description'] or not item['repositoryTopics']['nodes']:
+            row['notes'].append('Review the project description and topics')
+        if 'commands' in row['impact']:
+            row['notes'].append('Compare command examples with the changed interface')
+        if 'interface' in row['impact']:
+            row['notes'].append('Review UI labels against the current capture')
+        if not set(row['videos']) <= set(baseline.get('videos',row['videos'])):
+            row['notes'].append('Check the profile index for new video links')
+        if not row['release'] and (item.get('refs') or {}).get('nodes') and not old.get('checked_head'):
+            row['notes'].append('Tags present · verify distribution channel separately')
+    changes = {}
+    if kind=='project' and 'README.md' in files:
+        try:
+            changes = scan.changes_for(item,row,files,cfg)
+        except ValueError as err:
+            row['notes'].append('Manual citation review · '+str(err)[:175])
+    if changes:
+        row['changes']=sorted(changes)
+        row['patch']=digest(changes)
+        save(HOME/'patches'/(digest(item['id'])+'.diff'),''.join(''.join(difflib.unified_diff(
+            files[k].splitlines(True), changes[k].splitlines(True), fromfile='a/'+k, tofile='b/'+k))
+            for k in sorted(changes)))
+    row['status']='READY' if changes else 'REVIEW' if row['notes'] else 'OK'
+    return changes
+
+
+def record(state):
+    save(HOME/'state.json',state)
+    save(HOME/'dashboard/index.html',portfolio_report.render(state))
+
+
+def run(cfg, state, sync=False, only=None, full=False, credit=False):
+    if only is not None and not valid_slug(only):
+        raise ValueError('Specify a nonempty owner/repository')
+    now = clock().astimezone(ZoneInfo(cfg.get('timezone','UTC')))
+    baseline, media = load(HOME/'baseline.json'),load(HOME/'media-bindings.json')
+    repos=state.setdefault('repos',{})
+    state.update(checked=now.isoformat(),errors=[],version=VERSION)
+    try:
+        nodes = scan.inventory(cfg)
+    except Exception as exc:
+        state['errors'] = ['Inventory unavailable. Prior results retained. '+str(exc)[:160]]
+        record(state)
+        raise
+    state['errors'] += ['No longer in scope · '+repos[i]['slug'] for i in repos.keys()-nodes.keys()]
+    seen=0
+    for key,item in nodes.items():
+        slug=item['nameWithOwner']
+        if only is not None and only!=slug:
+            if repos.get(key,{}).get('status')=='ERROR':
+                state['errors'].append(slug+' · earlier error, outside this check')
+            continue
+        seen+=1
+        old = repos.get(key,{})
+        row=make_row(item,cfg)
+        binding=media.get(slug,{})
+        signature=digest([VERSION,item,cfg,binding,baseline.get('heads',{}).get(slug),baseline.get('videos'),now.strftime('%Y-%m')])
+        pr=old.get('pr')
+        same = old.get('signature')==signature and old.get('status')!='ERROR'
+        if same and not full and not pr and not (sync and old.get('changes')):
+            continue
+        restricted = row['kind']!='project' or slug in cfg.get('manual',[])
+        row['restricted']=restricted
+        previous_restriction=old.get('restricted',old.get('kind')!='project')
+        identity_changed = old and (old.get('slug')!=slug or previous_restriction!=restricted
+                                    or old.get('kind')!=row['kind'])
+        if not restricted and (identity_changed or old.get('scope_hold')):
+            row['scope_hold']=old.get('scope_hold') or old.get('slug',slug)
+            if (not identity_changed and cfg.get('confirmed',{}).get(key)==slug
+                    and old.get('scope_hold') and old.get('slug')==slug):
+                row.pop('scope_hold')
+        if pr:
+            row['pr']=pr
+            row['submitted']=old.get('submitted')
+        try:
+            if pr and row['kind']=='project':
+                pr=row['pr']=pr_status(slug,pr)
+            changes = inspect(item,old,row,cfg,baseline,binding)
+            row['signature']=signature
+            if row.get('scope_hold'):
+                row['status']='REVIEW'
+                row['notes'].append('Confirm changed repository identity or scope · '+key)
+            if changes and sync:
+                if cfg.get('open_pr') is not True or row['kind']!='project':
+                    raise RuntimeError('PR writes disabled')
+                if row.get('scope_hold') or restricted:
+                    raise RuntimeError('Ownership, name or scope changed. Review first.')
+                if pr and pr['tag']==row['release'] and pr['state']!='OPEN':
+                    row.update(status='REVIEW',notes=row['notes']+['Closed PR · no resubmission'])
+                elif not (pr and pr['state']=='OPEN' and pr['tag']==row['release'] and old.get('submitted')==row['patch']):
+                    out=portfolio_pr.publish(slug,key,row['branch'],row['head'],row['release'],changes,pr,expected_actor=cfg['account'],
+                                             published=item['latestRelease']['publishedAt'], credit=credit)
+                    row.update(pr=out,submitted=row['patch'],status='PR')
+                    repos[key]=row
+                    save(HOME/'state.json',state)
+                    pr=row['pr']=pr_status(slug,out)
+            if pr and pr.get('state')=='OPEN':
+                row['status']='PR'
+                row.setdefault('submitted',old.get('submitted'))
+                if pr['tag']!=row['release']:
+                    row['notes'].append('A newer release is available')
+            if row['status']=='OK':
+                row['checked_head']=row['head']
+            else:
+                row['checked_head']=old.get('checked_head') or baseline.get('heads',{}).get(slug)
+        except Exception as exc:
+            row.update(status='ERROR',checked_head=old.get('checked_head') or baseline.get('heads',{}).get(slug),notes=row['notes']+[str(exc)[:240]])
+            state['errors'].append(slug+' · '+str(exc)[:200])
+        repos[key]=row
+        print(row['status'],slug,row['release'],row['notes'][:2],flush=True)
+    if only is not None and not seen:
+        raise ValueError('No matching repository in the current inventory')
+    if only is None:
+        state['complete_scan']=now.isoformat()
+        if sync:
+            state['last_batch']=now.date().isoformat()
+    record(state)
+    return int(bool(state['errors']))
+
+
+def main():
+    parser=argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--version',action='version',version=VERSION)
+    options=parser.add_subparsers(dest='cmd',required=True)
+    for cmd in ('status','plan','report','doctor','tick','rollback'):
+        options.add_parser(cmd)
+    for cmd in ('init','check'):
+        sub=options.add_parser(cmd)
+        sub.add_argument('path',nargs='?',type=Path,default=Path.cwd())
+        if cmd=='init':
+            sub.add_argument('--out',type=Path)
+            sub.add_argument('--scope',choices=['auto',*templates.MODULES],default='auto')
+        else:
+            sub.add_argument('--full',action='store_true')
+    for cmd in ('scan','sync'):
+        sub=options.add_parser(cmd)
+        sub.add_argument('--repo')
+        sub.add_argument('--full',action='store_true')
+        if cmd=='sync':
+            sub.add_argument('--open-pr',action='store_true',required=True)
+    a=parser.parse_args()
+    os.umask(0o077)
+    if a.cmd=='init':
+        selection=templates.choose(a.path.resolve(),a.scope)
+        out=a.out or HOME/'drafts'/clock().strftime('%Y%m%dT%H%M%SZ')
+        templates.stage_files(a.path.resolve(),selection,out)
+        print(out,selection['modules'])
+        return 0
+    if a.cmd=='check':
+        flags=['--full'] if a.full else []
+        rc=subprocess.call([sys.executable,'-B',ROOT/'scripts/audit_repo_readme.py',*flags,a.path])
+        if (a.path/'CITATION.cff').exists():
+            rc=max(rc,subprocess.call([sys.executable,'-B',ROOT/'scripts/check_cite.py','--json',a.path]))
+        return rc
+    HOME.mkdir(mode=0o700,parents=True,exist_ok=True)
+    if a.cmd=='rollback':
+        import portfolio_install
+        portfolio_install.rollback(ROOT,HOME/'install')
+        return 0
+    statefile=HOME/'state.json'
+    page=HOME/'dashboard/index.html'
+    if a.cmd=='report':
+        if not page.exists():
+            raise ValueError('Run scan first')
+        print(page)
+        if sys.platform=='darwin':
+            subprocess.run(['open',str(page)],check=True)
+        return 0
+    if a.cmd in ('status','plan'):
+        state=load(statefile)
+        print('Last observation',state.get('checked','never'),page)
+        for k,r in state.get('repos',{}).items():
+            if a.cmd=='status' or r.get('notes') or r.get('changes'):
+                print(r['status'],r['slug'],r.get('release',''),(r.get('pr') or {}).get('url',''))
+                if a.cmd=='plan':
+                    if r.get('changes'):
+                        print(HOME/'patches'/(digest(k)+'.diff'))
+                    print(*r.get('notes',[]),sep='\n')
+        return int(bool(state.get('errors')))
+    cfg=config()
+    if a.cmd=='doctor':
+        if scan.api('user')['login']!=cfg['account']:
+            raise ValueError('Unexpected GitHub account')
+        print('Version',VERSION, 'Python',sys.version.split()[0],'Owners',list(cfg['owners']),
+              'PR',cfg.get('open_pr'), 'Last tick',load(statefile).get('tick','never'))
+        return subprocess.call([sys.executable,'-B',ROOT/'scripts/templates.py','--test'])
+    with (HOME/'scan.lock').open('a') as lock:
+        fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
+        state=load(statefile)
+        cmd=a.cmd
+        if cmd=='tick':
+            now=clock().astimezone(ZoneInfo(cfg.get('timezone','UTC')))
+            cmd=due(now,cfg,state)
+            state['tick']=now.isoformat()
+            save(statefile,state)
+            if cmd=='skip':
+                return 0
+        return run(cfg,state,cmd=='sync',getattr(a,'repo',None),getattr(a,'full',False))
+
+
+if __name__=='__main__':
+    try:
+        sys.exit(main())
+    except (ValueError,RuntimeError,OSError,KeyError,subprocess.SubprocessError) as e:
+        sys.exit(f'Portfolio check stopped · {e}')

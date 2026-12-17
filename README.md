@@ -15,7 +15,7 @@ Help visitors run one command and recognize the result. This agent skill pairs e
 From a fresh directory, use Git and Python 3.10+ to try the bundled example. The complete test also needs Ruby and the cff gem at 1.3.0. If that gem is missing, run `gem install cff -v 1.3.0` in your Ruby environment.
 
 ```sh
-git clone --branch v0.1.0 https://github.com/lzhs1995/github-portfolio-maintainer.git
+git clone --branch v0.2.0 https://github.com/lzhs1995/github-portfolio-maintainer.git
 cd github-portfolio-maintainer
 python3 -B assets/example/mean.py
 python3 -B scripts/templates.py --test
@@ -65,6 +65,14 @@ python3 -B scripts/templates.py assets/example
 
 The local test covers the included files. It leaves browser rendering, live repository metadata and publication status unchecked.
 
+### Keep projects current
+
+The optional controller checks changed projects and highlights affected clips in a local dashboard. With explicit permission, it opens or updates one release and citation PR per repository. You choose when to merge. [Configure discovery and scheduling](docs/automation.md) with Python 3.11+ and GitHub CLI.
+
+~~~sh
+python3 -B scripts/portfolio.py check assets/example --full
+~~~
+
 ## Related projects
 
 **Local comparison**
@@ -82,14 +90,14 @@ On 2026-12-18 we ran the same [selector](scripts/templates.py) on the [synthetic
 
 ## Changelog
 
-[v0.1.0 · Release notes](CHANGELOG.md)
+[v0.2.0 · Release notes](CHANGELOG.md)
 
 ## Citation
 
 GitHub generates both formats from [CITATION.cff](CITATION.cff).
 
 ```text
-Lu, R. (2026). GitHub Portfolio Maintainer (Version 0.1.0) [Computer software]. https://github.com/lzhs1995/github-portfolio-maintainer
+Lu, R. (2026). GitHub Portfolio Maintainer (Version 0.2.0) [Computer software]. https://github.com/lzhs1995/github-portfolio-maintainer
 ```
 
 ```bibtex
@@ -99,7 +107,7 @@ license = {MIT},
 month = dec,
 title = {{GitHub Portfolio Maintainer}},
 url = {https://github.com/lzhs1995/github-portfolio-maintainer},
-version = {0.1.0},
+version = {0.2.0},
 year = {2026}
 }
 ```

@@ -15,7 +15,7 @@
 在新目錄中用 Git 和 Python 3.10+ 試跑內建範例。完整測試還需要 Ruby 與 cff gem 1.3.0。若尚未安裝該版本，請在自己的 Ruby 環境中執行 `gem install cff -v 1.3.0`。
 
 ```sh
-git clone --branch v0.1.0 https://github.com/lzhs1995/github-portfolio-maintainer.git
+git clone --branch v0.2.0 https://github.com/lzhs1995/github-portfolio-maintainer.git
 cd github-portfolio-maintainer
 python3 -B assets/example/mean.py
 python3 -B scripts/templates.py --test
@@ -65,6 +65,14 @@ python3 -B scripts/templates.py assets/example
 
 本機測試涵蓋內建範例檔案。瀏覽器渲染、遠端存放庫狀態與發布情況需要另行核實。
 
+### 持續維護
+
+選用的維護程式檢查專案變化，在本機面板標出可能受影響的鏡頭。經授權後，每個專案只開一份維護 PR，集中更新版本徽章和引用，由你決定是否合併。使用 Python 3.11+ 和 GitHub CLI [設定巡檢和排程](docs/automation.md)。
+
+~~~sh
+python3 -B scripts/portfolio.py check assets/example --full
+~~~
+
 ## 相關專案
 
 **本機比較**
@@ -82,14 +90,14 @@ python3 -B scripts/templates.py assets/example
 
 ## 更新紀錄
 
-[v0.1.0 · 版本說明](CHANGELOG.md)
+[v0.2.0 · 版本說明](CHANGELOG.md)
 
 ## 引用
 
 GitHub 的兩種引用格式均來自 [CITATION.cff](CITATION.cff)。
 
 ```text
-Lu, R. (2026). GitHub Portfolio Maintainer (Version 0.1.0) [Computer software]. https://github.com/lzhs1995/github-portfolio-maintainer
+Lu, R. (2026). GitHub Portfolio Maintainer (Version 0.2.0) [Computer software]. https://github.com/lzhs1995/github-portfolio-maintainer
 ```
 
 ```bibtex
@@ -99,7 +107,7 @@ license = {MIT},
 month = dec,
 title = {{GitHub Portfolio Maintainer}},
 url = {https://github.com/lzhs1995/github-portfolio-maintainer},
-version = {0.1.0},
+version = {0.2.0},
 year = {2026}
 }
 ```
