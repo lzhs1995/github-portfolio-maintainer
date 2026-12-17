@@ -1,0 +1,3 @@
+figure,number,claim,kind,repo,commit,app_version,operator,file,sha256,timebase,frame,pts,crop_xywh,scale,slot,privacy,review
+1,1,Terminal command,original,,,,,,,,,,,,context,PENDING,PENDING
+1,2,Output detail,crop,,,,,,,,,,,,result,PENDING,PENDING

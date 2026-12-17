@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1920" height="1080" viewBox="0 0 1920 1080" role="img" aria-labelledby="title">
+<title id="title">Editable short video cover</title>
+<rect width="1920" height="1080" fill="#14353c"/>
+<g font-family="Helvetica Neue, Arial, sans-serif" fill="#152f3a">
+<rect x="100" y="100" width="16" height="875" rx="14" fill="#7ce1c3"/><text x="190" y="205" font-size="62" font-weight="700" fill="#95ebcd">{{project}}</text><text x="190" y="420" font-size="110" font-weight="700" fill="white">{{task}}</text><text x="190" y="555" font-size="82" font-weight="500" fill="#e4faf5">{{outcome}}</text><rect x="190" y="690" width="1530" height="170" rx="14" fill="#f5f6ef"/><text x="250" y="802" font-size="84" font-weight="700" fill="#163f43">{{result}}</text><text x="190" y="970" font-size="50" font-weight="500" fill="#95ebcd">{{scope}}</text>
+</g></svg>

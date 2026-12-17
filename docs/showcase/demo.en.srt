@@ -1,0 +1,23 @@
+1
+00:00:00,000 --> 00:00:04,000
+Run the local test on four synthetic scores.
+
+2
+00:00:04,000 --> 00:00:08,000
+Run the template test from the project root.
+
+3
+00:00:08,000 --> 00:00:12,000
+The four scores total 20. Their mean is 5.
+
+4
+00:00:12,000 --> 00:00:16,000
+The test reads English and Traditional Chinese.
+
+5
+00:00:16,000 --> 00:00:20,000
+APA and BibTeX match the local generator.
+
+6
+00:00:20,000 --> 00:00:24,000
+A pass covers this local example only.

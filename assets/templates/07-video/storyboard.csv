@@ -1,0 +1,5 @@
+in_s,out_s,source,sha256,frame_or_pts,crop,operator,kind,visible_claim,caption_en,caption_zh_TW,audio,review
+0,4,cover.svg,,,,,title,task,,,,PENDING
+4,12,,,,,,capture,first_action,,,,PENDING
+12,23,,,,,,capture,result_visible,,,,PENDING
+23,30,,,,,,end_card,next_action,,,,PENDING

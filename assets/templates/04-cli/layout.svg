@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="4400" height="2300" viewBox="0 0 4400 2300" role="img" aria-labelledby="title">
+<title id="title">Figure 1 · Terminal command and Output detail</title>
+<rect width="4400" height="2300" fill="#fff"/>
+<g font-family="Helvetica Neue, Arial, sans-serif" fill="#152f3a">
+<text x="120" y="125" font-size="70" font-weight="700" fill="#087365">01   /   COMMAND LINE                               CAPTURE LAYOUT</text>
+<g id="label-context"><text x="120" y="317" font-size="110" font-weight="700" fill="#087365">01</text><text x="300" y="317" font-size="90" font-weight="700" fill="#152f3a">Terminal command</text></g>
+<g id="context"><rect x="120" y="400" width="4160" height="760" rx="14" fill="#eef3f2"/><text x="185" y="780" font-size="86" font-weight="500" fill="#466565">Insert original terminal frame</text><text x="185" y="905" font-size="70" font-weight="500" fill="#47706f">4160 × 760 px</text></g>
+<g id="label-result"><text x="120" y="1377" font-size="110" font-weight="700" fill="#087365">02</text><text x="300" y="1377" font-size="90" font-weight="700" fill="#152f3a">Output detail</text></g>
+<g id="result"><rect x="120" y="1460" width="4160" height="650" rx="14" fill="#eef3f2"/><text x="185" y="1785" font-size="86" font-weight="500" fill="#466565">Insert output crop</text><text x="185" y="1910" font-size="70" font-weight="500" fill="#47706f">4160 × 650 px</text></g>
+</g></svg>

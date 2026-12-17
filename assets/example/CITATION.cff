@@ -1,0 +1,5 @@
+cff-version: 1.2.0
+message: 'This local example uses a fictional author for citation testing.'
+title: 'Mean of four synthetic scores'
+authors:
+  - name: 'Example Research Group'

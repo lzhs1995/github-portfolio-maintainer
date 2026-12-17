@@ -1,0 +1,6 @@
+interface:
+  display_name: "GitHub Portfolio Maintainer"
+  short_description: "Maintain accurate, coherent GitHub project pages"
+  default_prompt: "Use $github-portfolio-maintainer to review my profile and project presentation."
+policy:
+  allow_implicit_invocation: true

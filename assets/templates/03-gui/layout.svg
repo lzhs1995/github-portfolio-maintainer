@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="4400" height="2300" viewBox="0 0 4400 2300" role="img" aria-labelledby="title">
+<title id="title">Figure 1 · Application overview and Selected result</title>
+<rect width="4400" height="2300" fill="#fff"/>
+<g font-family="Helvetica Neue, Arial, sans-serif" fill="#152f3a">
+<text x="120" y="125" font-size="70" font-weight="700" fill="#087365">01   /   WORKSPACE                                 CAPTURE LAYOUT</text>
+<g id="label-context"><text x="120" y="317" font-size="110" font-weight="700" fill="#087365">01</text><text x="300" y="317" font-size="90" font-weight="700" fill="#152f3a">Application overview</text></g>
+<g id="context"><rect x="120" y="400" width="2720" height="1540" rx="14" fill="#eef3f2"/><text x="185" y="1170" font-size="86" font-weight="500" fill="#466565">Insert original capture</text><text x="185" y="1295" font-size="70" font-weight="500" fill="#47706f">2720 × 1540 px</text></g>
+<g id="label-result"><text x="2980" y="317" font-size="110" font-weight="700" fill="#087365">02</text><text x="3160" y="317" font-size="90" font-weight="700" fill="#152f3a">Selected result</text></g>
+<g id="result"><rect x="2980" y="400" width="1300" height="1540" rx="14" fill="#eef3f2"/><text x="3045" y="1170" font-size="86" font-weight="500" fill="#466565">Insert crop</text><text x="3045" y="1295" font-size="70" font-weight="500" fill="#47706f">1300 × 1540 px</text></g>
+</g></svg>

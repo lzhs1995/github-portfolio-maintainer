@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="780" viewBox="0 0 1600 780" role="img" aria-labelledby="title">
+<title id="title">Checking the same four scores by two methods</title>
+<rect width="1600" height="780" fill="#faf9f6"/>
+<g font-family="Helvetica Neue, Arial, sans-serif" fill="#152f3a">
+<text x="68" y="90" font-size="34" font-weight="700" fill="#087365">03    /    LOCAL COMPARISON</text><text x="1180" y="90" font-size="34" font-weight="500" fill="#087365">2026-12-18</text>
+<text x="68" y="188" font-size="54" font-weight="700" fill="#152f3a">Two ways to check the mean</text>
+<g id="own"><rect x="68" y="260" width="710" height="360" rx="14" fill="#e3eeed"/><text x="108" y="344" font-size="32" font-weight="700" fill="#087365">MEAN.PY</text><text x="108" y="450" font-size="52" font-weight="700" fill="#152f3a">statistics.mean</text><text x="108" y="545" font-size="38" font-weight="500" fill="#152f3a">Mean of 2, 4, 6, 8 = 5</text></g>
+<g id="peer"><rect x="818" y="260" width="710" height="360" rx="14" fill="#f7eacc"/><text x="858" y="344" font-size="32" font-weight="700" fill="#845119">CHECK.PY</text><text x="858" y="450" font-size="52" font-weight="700" fill="#152f3a">Direct arithmetic</text><text x="858" y="545" font-size="38" font-weight="500" fill="#152f3a">20 ÷ 4 = 5</text></g>
+<text x="68" y="711" font-size="34" font-weight="500" fill="#36505b">Both methods agree on these four synthetic scores.</text>
+</g></svg>

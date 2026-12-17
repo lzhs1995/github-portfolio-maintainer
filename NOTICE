@@ -1,0 +1,12 @@
+GitHub Portfolio Maintainer
+Copyright (c) 2026 Ruipeng Lu (lzhs1995)
+
+The templates, synthetic examples and checks originated in the author's portfolio
+maintenance work. The README link and comparison checks and POSIX browser
+transport adapt earlier local review utilities from that work. The project used
+Claude for initial design, Codex for implementation and review, and Antigravity
+for independent evaluation of the installed skill. See Git history for changes.
+
+Ruby cff, GitHub CLI, Chrome, Chromium and Pillow are external tools. They are
+not bundled. GitHub and the names of other products belong to their respective
+owners. This independent project is unaffiliated with GitHub.

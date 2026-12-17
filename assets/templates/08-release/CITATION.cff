@@ -1,0 +1,7 @@
+cff-version: 1.2.0
+message: 'Please use this citation when referring to the software.'
+title: '{{verified_title}}'
+authors:
+  - name: '{{approved_group_name}}'
+# Replace group with family-names and given-names for an individual.
+# Only for a confirmed release, add version and date-released.

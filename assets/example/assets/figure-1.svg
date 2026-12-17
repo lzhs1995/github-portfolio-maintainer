@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="700" viewBox="0 0 1600 700" role="img" aria-labelledby="title">
+<title id="title">Typeset command and observed output</title>
+<rect width="1600" height="700" fill="#faf9f6"/>
+<g font-family="Helvetica Neue, Arial, sans-serif" fill="#152f3a">
+<text x="74" y="91" font-size="36" font-weight="700" fill="#087365">01    /    LOCAL EXAMPLE                         TYPESET OUTPUT</text><rect x="75" y="155" width="1445" height="200" rx="14" fill="#e3eeed"/><rect x="75" y="401" width="1445" height="200" rx="14" fill="#173f46"/><text x="124" y="280" font-size="65" font-weight="700" fill="#087365">01</text><text x="294" y="280" font-size="75" font-weight="500" fill="#152f3a">python3 mean.py</text><text x="124" y="531" font-size="65" font-weight="700" fill="#91ebce">02</text><text x="294" y="531" font-size="86" font-weight="700" fill="white">N=4 mean=5</text>
+</g></svg>

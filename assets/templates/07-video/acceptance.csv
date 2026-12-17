@@ -1,0 +1,5 @@
+clip,language,viewport,sha256,rate,elapsed_s,first_pts,last_pts,frame_callbacks,dropped_delta,cues_checked,cues_total,caption_switch,off_restore,controls_visible,start_zero,natural_end,replay,global_errors,privacy,audio,device,review
+A,en,390,,1,,,,,,,,,,,,,,,PENDING,UNTESTED,UNTESTED,PENDING
+A,en,1440,,1,,,,,,,,,,,,,,,PENDING,UNTESTED,UNTESTED,PENDING
+A,zh-TW,390,,1,,,,,,,,,,,,,,,PENDING,UNTESTED,UNTESTED,PENDING
+A,zh-TW,1440,,1,,,,,,,,,,,,,,,PENDING,UNTESTED,UNTESTED,PENDING

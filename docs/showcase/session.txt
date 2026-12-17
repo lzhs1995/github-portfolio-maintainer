@@ -1,0 +1,24 @@
+$ python3 -B scripts/templates.py --test
+{
+  "status": "PASS",
+  "output": "N=4 mean=5",
+  "full": "PASS",
+  "languages": [
+    "README.md",
+    "README.zh-TW.md"
+  ],
+  "images": 4,
+  "modules": [
+    "profile",
+    "project",
+    "gui",
+    "cli",
+    "architecture",
+    "comparison",
+    "video",
+    "release"
+  ],
+  "citations": "PASS",
+  "scope": "Local synthetic example. No live metadata, rendering or publication checks."
+}
+$
