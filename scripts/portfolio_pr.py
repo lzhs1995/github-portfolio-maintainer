@@ -20,9 +20,11 @@ else:
 
 _PREFIX = 'portfolio-maintainer/release-'
 _TITLE = 'Refresh release information in the project documentation'
-_BODY = ('Compare the release information and citations with the latest stable release. '
+_LEGACY_BODY = ('Compare the release information and citations with the latest stable release. '
          'Review the diff and run the project checks before deciding whether to merge.\n\n'
          '<!-- github-portfolio-maintainer base={base} branch={branch} -->')
+_BODY = _LEGACY_BODY.replace('\n\n<!--', '\n\nCheck any hand-written Changelog table in each README. '
+                             'This proposal leaves those entries unchanged.\n\n<!--')
 _CREATE_REF = '''mutation($input: CreateRefInput!) {
   createRef(input: $input) { ref { id } }
 }'''
@@ -173,11 +175,18 @@ def _publish(slug, repo_id, base, sha, tag, changes, previous, expected_actor, p
         _require(pr['state'] in ('open', 'closed'), 'Unexpected PR state')
         if pr['state'] == 'open':
             if original is None:
-                original = _api(f'{root}/compare/{sha}...{head}?per_page=1')['merge_base_commit']['sha']
-                _require(_oid(original), 'Invalid PR merge base')
+                comparison = _api(f'{root}/compare/{sha}...{head}?per_page=1')
+                original = comparison['merge_base_commit']['sha']
+                _require(_oid(original) and comparison['base_commit']['sha'] == sha
+                         and comparison['status'] == ('ahead' if original == sha else 'diverged'),
+                         'Invalid PR merge base or comparison')
             pr['original_base'] = original
-            _require(pr['base']['sha'] == sha and pr['title'] == _TITLE
-                     and pr['body'].replace('\r\n', '\n') == _BODY.format(base=original, branch=branch)
+            # GitHub may return the original merge base for a PR behind main.
+            # Only an independently verified common ancestor is acceptable.
+            templates = (_BODY, _LEGACY_BODY) if previous and number == previous['number'] else (_BODY,)
+            _require(pr['base']['sha'] in (sha, original) and pr['title'] == _TITLE
+                     and pr['body'].replace('\r\n', '\n') in {
+                         text.format(base=original, branch=branch) for text in templates}
                      and pr['draft'] is False and not pr.get('auto_merge') and pr.get('mergeable') is not False
                      and pr.get('mergeable_state') != 'dirty',
                      'PR has edits, conflicts, a different base, draft status or auto-merge')

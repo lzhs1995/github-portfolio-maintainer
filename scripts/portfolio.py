@@ -105,7 +105,7 @@ def make_row(item,cfg):
                 release=rel.get('tagName',''),notes=[],impact=[],media=[],changes=[],status='INDEX')
 
 
-def inspect(item, old, row, cfg, baseline, binding):
+def inspect(item, old, row, cfg, baseline, binding, *, preview=True):
     kind, slug = row['kind'], row['slug']
     if kind in ('fork','history'):
         return {}
@@ -121,13 +121,21 @@ def inspect(item, old, row, cfg, baseline, binding):
         return {}
     scan.inspect_docs(files,entries,row)
     previous = old.get('checked_head') or baseline.get('heads',{}).get(slug)
-    changed = scan.differences(slug,previous,row['head'])
     row['diff_from'] = previous
+    # Only comparison-based reminders may be cleared by a human review. Keep
+    # document, metadata, citation and scope findings independent of that choice.
+    reminders = []
+    try:
+        changed = scan.differences(slug,previous,row['head'])
+    except scan.ComparisonLimit as exc:
+        row['comparison_limit'] = True
+        reminders.append(str(exc))
+        changed = []
     row['impact'],row['media'] = scan.impact(changed,binding)
     if row['media']:
-        row['notes'].append('Check the affected visuals. Timestamps are review suggestions.')
+        reminders.append('Check the affected visuals. Timestamps are review suggestions.')
     if not previous and kind=='project':
-        row['notes'].append('New project · confirm the first command, example and profile entry')
+        reminders.append('New project · confirm the first command, example and profile entry')
     if old.get('slug',slug)!=slug:
         row['notes'].append('Renamed · review inbound links from '+old['slug'])
     if kind in ('project','directory') and binding.get('videos'):
@@ -142,26 +150,32 @@ def inspect(item, old, row, cfg, baseline, binding):
         if not item['description'] or not item['repositoryTopics']['nodes']:
             row['notes'].append('Review the project description and topics')
         if 'commands' in row['impact']:
-            row['notes'].append('Compare command examples with the changed interface')
+            reminders.append('Compare command examples with the changed interface')
         if 'interface' in row['impact']:
-            row['notes'].append('Review UI labels against the current capture')
+            reminders.append('Review UI labels against the current capture')
         if not set(row['videos']) <= set(baseline.get('videos',row['videos'])):
             row['notes'].append('Check the profile index for new video links')
         if not row['release'] and (item.get('refs') or {}).get('nodes') and not old.get('checked_head'):
-            row['notes'].append('Tags present · verify distribution channel separately')
+            reminders.append('Tags present · verify distribution channel separately')
     changes = {}
     if kind=='project' and 'README.md' in files:
         try:
             changes = scan.changes_for(item,row,files,cfg)
         except ValueError as err:
             row['notes'].append('Manual citation review · '+str(err)[:175])
+    if kind == 'project' and reminders and not row['notes'] and (not changes or row.get('comparison_limit')) and not row.get('scope_hold'):
+        row['reviewable'] = True
+    row['notes'].extend(reminders)
     if changes:
         row['changes']=sorted(changes)
         row['patch']=digest(changes)
+    if changes and preview:
         save(HOME/'patches'/(digest(item['id'])+'.diff'),''.join(''.join(difflib.unified_diff(
             files[k].splitlines(True), changes[k].splitlines(True), fromfile='a/'+k, tofile='b/'+k))
             for k in sorted(changes)))
     row['status']='READY' if changes else 'REVIEW' if row['notes'] else 'OK'
+    if row.get('comparison_limit'):
+        row['status'] = 'REVIEW'
     return changes
 
 
@@ -185,6 +199,70 @@ def guard_scope(key, old, row, cfg, previous_id):
         row['scope_hold'] = slug + '@' + secrets.token_hex(16)
     elif hold and cfg.get('confirmed', {}).get(key) != hold:
         row['scope_hold'] = hold
+
+
+def signature(item, cfg, binding, baseline, now):
+    original = baseline.get('heads', {}).get(item['nameWithOwner'])
+    return digest([VERSION, item, cfg, binding, original, baseline.get('videos'), now.strftime('%Y-%m')])
+
+
+def acknowledge(cfg, state, slug, head, reviewed_from):
+    """Advance only the exact local review the operator just confirmed."""
+    if not valid_slug(slug) or not re.fullmatch('[0-9a-f]{40}', head):
+        raise ValueError('Specify one owner/repository and its full reviewed commit SHA')
+    key = state.get('name_owners', {}).get(slug.casefold())
+    old = state.get('repos', {}).get(key, {})
+    pr = old.get('pr')
+    limited = bool(old.get('comparison_limit'))
+    open_pr = bool(pr and pr.get('state') == 'OPEN')
+    if (old.get('slug') != slug or old.get('head') != head
+            or old.get('status') != ('PR' if limited and open_pr else 'REVIEW')
+            or not old.get('reviewable') or old.get('kind') != 'project'
+            or old.get('missing') or old.get('scope_hold')
+            or (not limited and (old.get('changes') or old.get('patch') or open_pr))
+            or (pr and pr.get('state') not in ('OPEN', 'CLOSED', 'MERGED'))):
+        raise ValueError('No matching reviewable project at this commit. Check the plan and scan again.')
+    if old.get('comparison_limit'):
+        if not reviewed_from or not re.fullmatch('[0-9a-f]{40}', reviewed_from) or reviewed_from != old['diff_from']:
+            raise ValueError('Inspect the complete diff and supply --reviewed-diff-from with its base SHA')
+    elif reviewed_from is not None:
+        raise ValueError('Unexpected full-diff confirmation')
+    now = clock().astimezone(ZoneInfo(cfg.get('timezone','UTC')))
+    item = scan.inventory(cfg).get(key)
+    if not item or item['id'] != key or item['nameWithOwner'] != slug:
+        raise ValueError('The reviewed repository is missing or changed identity')
+    row = make_row(item, cfg)
+    guard_scope(key, old, row, cfg, key)
+    baseline = load(HOME/'baseline.json')
+    binding = {} if 'replaced_baseline' in old else load(HOME/'media-bindings.json').get(slug, {})
+    if (not row['branch'] or row.get('scope_hold') or row['kind'] != 'project'
+            or row['head'] != head or row['branch'] != old.get('branch')
+            or signature(item, cfg, binding, baseline, now) != old.get('signature')):
+        raise ValueError('Repository or review inputs changed. Scan and review again.')
+    if pr and pr_status(slug, pr)['state'] != pr['state']:
+        raise ValueError('Maintenance PR changed. Scan and review again.')
+    changes = inspect(item, old, row, cfg, {} if 'replaced_baseline' in old else baseline,
+                      binding, preview=False)
+    if open_pr and pr['tag'] != row['release']:
+        row['notes'].append('A newer release is available')
+    fields = ('notes', 'impact', 'media', 'diff_from', 'comparison_limit', 'changes', 'patch')
+    if ((changes and not limited) or not row.get('reviewable') or any(row.get(k) != old.get(k) for k in fields)
+            or config() != cfg or scan.inventory(cfg).get(key) != item):
+        raise ValueError('Findings changed. Scan and review again.')
+    state.setdefault('reviews', []).append(dict(id=key, slug=slug, account=cfg['account'],
+        branch=row['branch'], head=head, reviewed_at=now.isoformat(),
+        **{k: row[k] for k in fields if k in row}))
+    # A full comparison acknowledges only the diff. Keep outstanding work visible.
+    keep = ['A newer release is available'] if open_pr and pr['tag'] != row['release'] else []
+    old.update(status='PR' if open_pr else 'READY' if changes else 'OK',
+               checked_head=head, checked=now.isoformat(), diff_from=head,
+               notes=keep, media=[], impact=[])
+    old.pop('signature', None)
+    old.pop('reviewable', None)
+    old.pop('comparison_limit', None)
+    record(state)
+    print('Reviewed', slug, head)
+    return 0
 
 
 def run(cfg, state, sync=False, only=None, full=False, credit=False):
@@ -229,9 +307,9 @@ def run(cfg, state, sync=False, only=None, full=False, credit=False):
             row['replaced_baseline'] = original
         review_base = {} if 'replaced_baseline' in row else baseline
         binding = {} if 'replaced_baseline' in row else media.get(slug, {})
-        signature=digest([VERSION,item,cfg,binding,original,baseline.get('videos'),now.strftime('%Y-%m')])
+        current_signature = signature(item, cfg, binding, baseline, now)
         pr=old.get('pr')
-        same = old.get('signature')==signature and old.get('status')!='ERROR'
+        same = old.get('signature')==current_signature and old.get('status')!='ERROR'
         if (same and not full and not pr and not old.get('missing')
                 and old.get('scope_hold') == row.get('scope_hold') and not (sync and old.get('changes'))):
             continue
@@ -243,12 +321,12 @@ def run(cfg, state, sync=False, only=None, full=False, credit=False):
             if pr and row['kind']=='project':
                 pr=row['pr']=pr_status(slug,pr)
             changes = inspect(item,old,row,cfg,review_base,binding)
-            row['signature']=signature
+            row['signature']=current_signature
             if row.get('scope_hold'):
                 row['status']='REVIEW'
                 row['notes'].append('Verify repository ID and scope before adding to [confirmed] · '
                                     + json.dumps(key) + ' = ' + json.dumps(row['scope_hold']))
-            if changes and sync:
+            if changes and sync and not row.get('comparison_limit'):
                 if cfg.get('open_pr') is not True or row['kind']!='project':
                     raise RuntimeError('PR writes disabled')
                 if row.get('scope_hold') or restricted:
@@ -300,6 +378,10 @@ def main():
             sub.add_argument('--scope',choices=['auto',*templates.MODULES],default='auto')
         else:
             sub.add_argument('--full',action='store_true')
+    ack = options.add_parser('ack', help='Record local human review of one exact project commit', allow_abbrev=False)
+    ack.add_argument('--repo', required=True)
+    ack.add_argument('--head', required=True)
+    ack.add_argument('--reviewed-diff-from', help='Confirm full local diff review from this base after a comparison limit')
     for cmd in ('scan','sync'):
         sub=options.add_parser(cmd)
         sub.add_argument('--repo')
@@ -341,6 +423,8 @@ def main():
             if a.cmd=='status' or r.get('notes') or r.get('changes'):
                 print(r['status'],r['slug'],r.get('release',''),(r.get('pr') or {}).get('url',''))
                 if a.cmd=='plan':
+                    if r.get('reviewable') and (r['status']=='REVIEW' or (r['status']=='PR' and r.get('comparison_limit'))):
+                        print('Review HEAD', r['head'], 'from', r['diff_from'] or 'first submission')
                     if r.get('changes'):
                         print(HOME/'patches'/(digest(k)+'.diff'))
                     print(*r.get('notes',[]),sep='\n')
@@ -356,6 +440,8 @@ def main():
         fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
         state=load(statefile)
         cmd=a.cmd
+        if cmd=='ack':
+            return acknowledge(config(), state, a.repo, a.head, a.reviewed_diff_from)
         if cmd=='tick':
             now=clock().astimezone(ZoneInfo(cfg.get('timezone','UTC')))
             cmd=due(now,cfg,state)

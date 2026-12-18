@@ -15,7 +15,7 @@
 在新目录中用 Git 和 Python 3.10+ 试跑内置示例。完整测试还需要 Ruby 与 cff gem 1.3.0。若尚未安装该版本，请在自己的 Ruby 环境中运行 `gem install cff -v 1.3.0`。
 
 ```sh
-git clone --branch v0.2.1 https://github.com/lzhs1995/github-portfolio-maintainer.git
+git clone --branch v0.2.2 https://github.com/lzhs1995/github-portfolio-maintainer.git
 cd github-portfolio-maintainer
 python3 -B assets/example/mean.py
 python3 -B scripts/templates.py --test
@@ -90,14 +90,14 @@ python3 -B scripts/portfolio.py check assets/example --full
 
 ## 更新日志
 
-[v0.2.1 · 版本说明](CHANGELOG.md)
+[v0.2.2 · 版本说明](CHANGELOG.md)
 
 ## 引用
 
 GitHub 的两种引用格式均来自 [CITATION.cff](CITATION.cff)。
 
 ```text
-Lu, R. (2026). GitHub Portfolio Maintainer (Version 0.2.1) [Computer software]. https://github.com/lzhs1995/github-portfolio-maintainer
+Lu, R. (2026). GitHub Portfolio Maintainer (Version 0.2.2) [Computer software]. https://github.com/lzhs1995/github-portfolio-maintainer
 ```
 
 ```bibtex
@@ -107,7 +107,7 @@ license = {MIT},
 month = dec,
 title = {{GitHub Portfolio Maintainer}},
 url = {https://github.com/lzhs1995/github-portfolio-maintainer},
-version = {0.2.1},
+version = {0.2.2},
 year = {2026}
 }
 ```

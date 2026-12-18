@@ -127,14 +127,22 @@ def documents(item, row):
     return files, entries
 
 
+class ComparisonLimit(ValueError):
+    """The history is linear, but the list of changed files may be incomplete."""
+
+
 def differences(slug, old, new):
     if not old or old == new:
         return []
     if not all(re.fullmatch('[0-9a-f]{40}', sha) for sha in (old, new)):
         raise ValueError('Missing comparison identity')
     d = api(f'repos/{slug}/compare/{old}...{new}')
-    if d.get('status') != 'ahead' or 'files' not in d or len(d['files']) >= 300:
+    if d.get('status') != 'ahead' or not isinstance(d.get('files'), list):
         raise ValueError('Incomplete comparison or changed commit ancestry')
+    if len(d['files']) >= 300:
+        if (d.get('merge_base_commit') or {}).get('sha') != old:
+            raise ValueError('Missing comparison ancestry evidence')
+        raise ComparisonLimit('Review the full diff locally. GitHub returned 300 or more files.')
     return sorted({f[k] for f in d['files'] for k in ('filename','previous_filename') if k in f})
 
 

@@ -77,7 +77,9 @@ class GitHub:
         if path == '/releases/latest':
             return self.release
         if path.startswith('/compare/'):
-            return {'merge_base_commit': {'sha': self.merge_base}, 'status': 'diverged'}
+            return {'merge_base_commit': {'sha': self.merge_base},
+                    'base_commit': {'sha': self.refs['main']},
+                    'status': 'ahead' if self.merge_base == self.refs['main'] else 'diverged'}
         if path.startswith('/git/ref/'):
             ref = path.removeprefix('/git/ref/')
             kind, name = ref.split('/', 1)
@@ -192,6 +194,46 @@ class PRTests(unittest.TestCase):
         with self.assertRaises(RuntimeError):
             self.publish(previous=resume, tag=FUTURE, changes=NEXT, base_sha=NEW)
         self.assertEqual(len(self.api.writes), 4)
+
+    def test_stale_rest_base_with_verified_ancestry_and_legacy_body(self):
+        prior = self.publish()
+        self.api.advance()
+        pr = self.api.pulls[1]
+        self.assertIn('Changelog', pr['body'])
+        pr['base']['sha'] = BASE
+        pr['mergeable_state'] = 'behind'
+        original_body = mod._LEGACY_BODY.format(base=BASE, branch=pr['head']['ref'])
+        pr['body'] = original_body.replace('\n', '\r\n')
+        with self.assertWarnsRegex(RuntimeWarning, 'behind'):
+            result = self.publish(previous=prior, tag=FUTURE, changes=NEXT, base_sha=NEW)
+        self.assertEqual([op for op, _ in self.api.writes[3:]], ['createCommitOnBranch'])
+        self.assertEqual(result['number'], prior['number'])
+        self.assertEqual(self.api.refs['main'], NEW)
+        self.assertEqual(pr['body'], original_body.replace('\n', '\r\n'))
+        with self.assertWarnsRegex(RuntimeWarning, 'behind'):
+            again = self.publish(previous=result, tag=FUTURE, changes=NEXT, base_sha=NEW)
+        self.assertEqual(again, result)
+        self.assertEqual(len(self.api.writes), 4)
+
+    def test_stale_rest_base_cannot_hide_changes(self):
+        prior = self.publish()
+        self.api.advance()
+        pr = self.api.pulls[1]
+        pr['base']['sha'] = BASE
+        cases = [(pr['base'], {'sha': 'e' * 40}), (pr, {'body': pr['body'] + ' revised'}),
+                 (pr, {'draft': True}), (pr['base'], {'ref': 'dev'}),
+                 (self.api.trees[NEW], {'README.md': ('100644', oid(b'edit'))})]
+        for obj, change in cases:
+            with self.subTest(change=change), patch.dict(obj, change), self.assertRaises(RuntimeError):
+                self.publish(previous=prior, tag=FUTURE, changes=NEXT, base_sha=NEW)
+        getter = self.api.get
+        for wrong in [{'base_commit': {'sha': BASE}}, {'status': 'behind'}, {'status': 'ahead'}]:
+            def changed_comparison(path, params):
+                result = getter(path, params)
+                return result | wrong if path.startswith('/compare/') else result
+            with patch.object(self.api, 'get', side_effect=changed_comparison), self.assertRaises(RuntimeError):
+                self.publish(previous=prior, tag=FUTURE, changes=NEXT, base_sha=NEW)
+        self.assertEqual(len(self.api.writes), 3)
 
     def test_drifted_base_docs_or_history_block_updates(self):
         resume = self.publish()

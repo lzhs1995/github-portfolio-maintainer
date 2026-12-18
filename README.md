@@ -15,7 +15,7 @@ Help visitors run one command and recognize the result. This agent skill pairs e
 From a fresh directory, use Git and Python 3.10+ to try the bundled example. The complete test also needs Ruby and the cff gem at 1.3.0. If that gem is missing, run `gem install cff -v 1.3.0` in your Ruby environment.
 
 ```sh
-git clone --branch v0.2.1 https://github.com/lzhs1995/github-portfolio-maintainer.git
+git clone --branch v0.2.2 https://github.com/lzhs1995/github-portfolio-maintainer.git
 cd github-portfolio-maintainer
 python3 -B assets/example/mean.py
 python3 -B scripts/templates.py --test
@@ -90,14 +90,14 @@ On 2026-12-18 we ran the same [selector](scripts/templates.py) on the [synthetic
 
 ## Changelog
 
-[v0.2.1 · Release notes](CHANGELOG.md)
+[v0.2.2 · Release notes](CHANGELOG.md)
 
 ## Citation
 
 GitHub generates both formats from [CITATION.cff](CITATION.cff).
 
 ```text
-Lu, R. (2026). GitHub Portfolio Maintainer (Version 0.2.1) [Computer software]. https://github.com/lzhs1995/github-portfolio-maintainer
+Lu, R. (2026). GitHub Portfolio Maintainer (Version 0.2.2) [Computer software]. https://github.com/lzhs1995/github-portfolio-maintainer
 ```
 
 ```bibtex
@@ -107,7 +107,7 @@ license = {MIT},
 month = dec,
 title = {{GitHub Portfolio Maintainer}},
 url = {https://github.com/lzhs1995/github-portfolio-maintainer},
-version = {0.2.1},
+version = {0.2.2},
 year = {2026}
 }
 ```

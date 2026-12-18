@@ -145,6 +145,18 @@ class ScopeAndImpact(Isolated):
         self.assertEqual(scan.differences(SLUG, OLD, NEW), ['new.py', 'old.py'])
         self.api.assert_called_with(f'repos/{SLUG}/compare/{OLD}...{NEW}')
 
+    def test_limit_requires_confirmed_ancestry(self):
+        self.api.side_effect = None
+        payload = {'status': 'ahead', 'files': [{}] * 300, 'merge_base_commit': {'sha': OLD}}
+        self.api.return_value = payload
+        with self.assertRaises(scan.ComparisonLimit):
+            scan.differences(SLUG, OLD, NEW)
+        for field in ({'status': 'diverged'}, {'merge_base_commit': {'sha': NEW}}, {'files': None}):
+            self.api.return_value = {**payload, **field}
+            with self.assertRaises(ValueError) as err:
+                scan.differences(SLUG, OLD, NEW)
+            self.assertNotIsInstance(err.exception, scan.ComparisonLimit)
+
     def test_media_hints_follow_changed_paths(self):
         binding = {'images': ['assets/demo.png'], 'shots': [
             dict(paths=['scripts/*.py', 'ui/*'], start=4, end=8, title='Example'),
@@ -479,6 +491,156 @@ class Controller(Isolated):
         self.assertEqual(self.current['pr']['head'], BRANCH)
         self.assertEqual(self.current['checked_head'], OLD)
         self.assertEqual(self.current['status'], 'ERROR')
+        self.publish.assert_not_called()
+
+    def ack(self, *extra, head=NEW, slug=SLUG):
+        return self.cli('ack', '--repo', slug, '--head', head, *extra)
+
+    def test_ack_advances_only_reviewed_commit_and_preserves_evidence(self):
+        self.cfg['manual'] = [SLUG]
+        self.diff.return_value = ['ui/results.tsx', 'scripts/run.py']
+        self.run_scan()
+        self.cli('plan')
+        self.assertIn(NEW, self.stdout.getvalue())
+        before = deepcopy(self.current)
+        self.assertEqual(self.ack(), 0)
+        self.state = app.load(app.HOME / 'state.json')
+        self.assertEqual(self.current['checked_head'], NEW)
+        self.assertEqual(self.current['status'], 'OK')
+        self.assertTrue(self.current['restricted'])
+        for field in ('impact', 'media', 'notes'):
+            self.assertEqual(self.state['reviews'][0][field], before[field])
+            self.assertFalse(self.current[field])
+        self.assertEqual(app.load(app.HOME / 'baseline.json'), self.baseline)
+        self.assertNotIn('last_batch', self.state)
+        with self.assertRaises(ValueError):
+            self.ack()
+        self.diff.return_value = []
+        self.run_scan(full=True)
+        self.diff.assert_called_with(SLUG, NEW, NEW)
+        self.assertEqual(self.current['status'], 'OK')
+        self.item['defaultBranchRef']['target']['oid'] = BRANCH
+        self.diff.return_value = ['scripts/later.py']
+        self.run_scan()
+        self.diff.assert_called_with(SLUG, NEW, BRANCH)
+        self.assertEqual(self.current['status'], 'REVIEW')
+        self.assertEqual(len(self.state['reviews']), 1)
+        self.publish.assert_not_called()
+
+    def test_reviewed_full_comparison_preserves_correction(self):
+        self.diff.side_effect = scan.ComparisonLimit('Inspect complete comparison')
+        self.changes.return_value = CHANGES
+        self.run_scan(sync=True)
+        self.publish.assert_not_called()
+        self.assertEqual(self.ack('--reviewed-diff-from', OLD), 0)
+        self.state = app.load(app.HOME / 'state.json')
+        self.assertEqual(self.current['status'], 'READY')
+        self.assertEqual(self.current['patch'], app.digest(CHANGES))
+        self.assertEqual(self.current['checked_head'], NEW)
+        self.publish.assert_not_called()
+        self.diff.side_effect = None
+        self.publish.side_effect = None
+        self.publish.return_value = dict(RECEIPT)
+        self.mock(app, 'pr_status', return_value=dict(RECEIPT, state='OPEN'))
+        self.assertEqual(self.run_scan(sync=True), 0)
+        self.publish.assert_called_once()
+
+    def test_reviewed_full_comparison_keeps_existing_pr(self):
+        self.run_scan()
+        prior = dict(RECEIPT, tag='v1.0.0', state='OPEN')
+        self.current.update(pr=prior, checked_head=OLD, submitted='old')
+        self.mock(app, 'pr_status', return_value=prior)
+        self.diff.side_effect = scan.ComparisonLimit('Inspect complete comparison')
+        self.changes.return_value = CHANGES
+        self.run_scan(sync=True)
+        self.cli('plan')
+        self.assertIn(OLD, self.stdout.getvalue())
+        self.assertEqual(self.ack('--reviewed-diff-from', OLD), 0)
+        self.state = app.load(app.HOME / 'state.json')
+        self.assertEqual(self.current['status'], 'PR')
+        self.assertEqual(self.current['pr'], prior)
+        self.assertEqual(self.current['submitted'], 'old')
+        self.assertEqual(self.current['notes'], ['A newer release is available'])
+        self.publish.assert_not_called()
+        self.diff.side_effect = None
+        self.publish.side_effect = None
+        self.publish.return_value = dict(RECEIPT)
+        self.assertEqual(self.run_scan(sync=True), 0)
+        self.assertEqual(self.publish.call_args.args[6]['number'], prior['number'])
+
+    def test_ack_first_project_is_stable_on_full_scan(self):
+        app.save(app.HOME / 'baseline.json', {})
+        self.run_scan()
+        self.assertIsNone(self.current['checked_head'])
+        self.assertEqual(self.ack(), 0)
+        self.state = app.load(app.HOME / 'state.json')
+        self.run_scan(full=True)
+        self.assertEqual(self.current['status'], 'OK')
+        self.assertIsNone(self.state['reviews'][0]['diff_from'])
+        self.assertEqual(app.load(app.HOME / 'baseline.json'), {})
+
+    def test_ack_rejects_stale_scope_and_changed_remote_or_config(self):
+        self.diff.return_value = ['bin/run']
+        self.run_scan()
+        for fields in ({'head': NEW[:12]}, {'head': OLD}, {'slug': ''}, {'slug': 'other/scores'}):
+            with self.assertRaises(ValueError):
+                self.ack(**fields)
+        for fields in ({'id': 'repo-2'}, {'nameWithOwner': 'example/new'}, {'isPrivate': True},
+                       {'isArchived': True}, {'defaultBranchRef': {'name': 'new', 'target': {'oid': NEW}}},
+                       {'defaultBranchRef': {'name': 'main', 'target': {'oid': BRANCH}}},
+                       {'latestRelease': publication(tagName='v1.2.0')}):
+            with self.subTest(fields=fields), patch.dict(self.item, fields), self.assertRaises(ValueError):
+                self.ack()
+        with patch.dict(self.cfg, manual=[SLUG]), self.assertRaises(ValueError):
+            self.ack()
+        self.inventory.side_effect = [{'repo-1': self.item}, {}]
+        with self.assertRaises(ValueError):
+            self.ack()
+        self.assertEqual(app.load(app.HOME / 'state.json'), self.state)
+        self.publish.assert_not_called()
+
+    def test_ack_refuses_unresolved_findings_holds_and_open_pr(self):
+        self.diff.return_value = ['bin/run']
+        self.run_scan()
+        for fields in ({'scope_hold': 'pending'}, {'missing': True}, {'status': 'ERROR'},
+                       {'changes': ['README.md']}, {'pr': dict(RECEIPT, state='OPEN')}):
+            with patch.dict(self.current, fields):
+                app.save(app.HOME / 'state.json', self.state)
+                with self.assertRaises(ValueError):
+                    self.ack()
+        app.save(app.HOME / 'state.json', self.state)
+        self.changes.return_value = CHANGES
+        with self.assertRaises(ValueError):
+            self.ack()
+        self.assertFalse((app.HOME / 'patches').exists())
+        self.changes.return_value = {}
+        self.docs.return_value = ({}, [])
+        self.run_scan(full=True)
+        self.assertEqual(self.current['status'], 'REVIEW')
+        with self.assertRaises(ValueError):
+            self.ack()
+        self.assertEqual(app.load(app.HOME / 'state.json'), self.state)
+        self.publish.assert_not_called()
+
+    def test_limit_needs_complete_diff_confirmation_and_never_auto_writes(self):
+        self.diff.side_effect = scan.ComparisonLimit('Check all changed files')
+        self.changes.return_value = CHANGES
+        self.run_scan(sync=True)
+        self.assertEqual(self.current['status'], 'REVIEW')
+        self.changes.return_value = {'CITATION.cff': 'version: 2.0.0'}
+        with self.assertRaises(ValueError):
+            self.ack('--reviewed-diff-from', OLD)
+        self.changes.return_value = {}
+        self.run_scan(full=True)
+        with self.assertRaises(ValueError):
+            self.ack()
+        with self.assertRaises(ValueError):
+            self.ack('--reviewed-diff-from', BRANCH)
+        self.assertEqual(self.ack('--reviewed-diff-from', OLD), 0)
+        self.state = app.load(app.HOME / 'state.json')
+        self.assertTrue(self.state['reviews'][0]['comparison_limit'])
+        self.assertEqual(self.current['checked_head'], NEW)
+        self.assertFalse(self.current.get('comparison_limit'))
         self.publish.assert_not_called()
 
 

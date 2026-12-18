@@ -56,6 +56,25 @@ python3 -B scripts/portfolio.py report
 
 The local report lives in ~/.local/state/github-portfolio-maintainer/dashboard/index.html. It supports English and Simplified Chinese. The status command prints a summary. The plan command also shows outstanding checks and patch paths. Use scan --repo OWNER/REPO to select one project or scan --full to bypass cached results. A local check of a whole working tree is more thorough than the remote check of root files. The latter does not visit external sites, compare translations for meaning or test software.
 
+## Record a human review
+
+When a project shows REVIEW with a **Review HEAD** line in the plan, inspect the exact commit and the changes since the listed base. For a first submission, try its first command on sample data and check its profile placement. For existing tools, compare the changed interface, examples and affected clips. If the documentation already matches, record your review locally using the full 40-character commit ID from the plan.
+
+~~~sh
+python3 -B scripts/portfolio.py scan --repo OWNER/REPO
+python3 -B scripts/portfolio.py plan
+python3 -B scripts/portfolio.py ack --repo OWNER/REPO --head REVIEWED_SHA
+~~~
+
+If GitHub returns 300 or more changed files, the list may be incomplete. Inspect the entire comparison in an up-to-date local checkout with both commits. Only after checking the full diff, confirm both IDs from the plan.
+
+~~~sh
+git diff BASE_SHA REVIEWED_SHA
+python3 -B scripts/portfolio.py ack --repo OWNER/REPO --head REVIEWED_SHA --reviewed-diff-from BASE_SHA
+~~~
+
+The command reads GitHub again and rejects stale inputs, scope holds and unresolved document findings. An ordinary review also refuses open maintenance PRs or pending corrections. When the file limit is reached, confirming both commits advances only the comparison point. Pending corrections and existing PRs stay visible, and only a separate sync can publish them. If a check fails, address the finding and scan again. A successful review saves the commit, time and reviewed prompts in the local state, updates the dashboard and advances the comparison point for this repository only. It preserves baseline.json and leaves GitHub unchanged. Later commits are checked against the new comparison point.
+
 ## Opt into pull requests
 
 After inspecting the plan, set open_pr to true only for accounts you are authorized to maintain. To publish a specific correction, run the following command with an actual repository name.
@@ -66,7 +85,7 @@ python3 -B scripts/portfolio.py sync --open-pr --repo OWNER/REPO
 
 Omit --repo only for a deliberate full batch. The controller updates existing, verifiable release badges and links, CFF fields, and matching APA and BibTeX blocks. It skips ambiguous text, custom release lines, unpublished tags and previews. Check the proposed date convention. Historical rows stay intact. Review feature descriptions, translations and screenshots separately.
 
-The controller tracks each PR and commit. It refuses to take over unknown branches, overwrite human edits or merge. A closed PR suppresses resubmission for the same tag. After an interrupted write, inspect the branch and PR on GitHub before taking further action. Changing account, visibility, repository identity or scope may require local confirmation. If a repository returns after an absence, changes name or eligibility, or takes over an old name, automatic proposals for that repository pause. A name alone cannot release the hold.
+The controller tracks each PR and commit. New proposals remind reviewers to check hand-written Changelog tables. Older descriptions remain intact. If the default branch advances, a maintenance update can append to the same PR only when its original merge base is verified and the target files still match. Branch protection may still require a separate branch update before merging. It refuses to take over unknown branches, overwrite human edits or merge. A closed PR suppresses resubmission for the same tag. After an interrupted write, inspect the branch and PR on GitHub before taking further action. Changing account, visibility, repository identity or scope may require local confirmation. If a repository returns after an absence, changes name or eligibility, or takes over an old name, automatic proposals for that repository pause. A name alone cannot release the hold.
 
 1. Run the plan command. Verify the owner, repository, visibility and immutable ID on GitHub. For example, use gh api repos/OWNER/REPO --jq '[.full_name,.node_id,.visibility]'. Check the release line and local scope exceptions.
 2. Only if you want to resume corrections, add the exact ID and confirmation value printed in the plan under [confirmed] in exceptions.toml. Each value contains the current name and a unique suffix. Use one entry per ID.
