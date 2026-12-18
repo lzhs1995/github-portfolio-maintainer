@@ -255,6 +255,70 @@ class Controller(Isolated):
         self.assertTrue(self.current['scope_hold'])
         self.publish.assert_not_called()
 
+    def assert_persistent_hold(self, key, slug):
+        self.run_scan(sync=True)
+        self.publish.assert_not_called()
+        token = self.state['repos'][key]['scope_hold']
+        self.assertTrue(token.startswith(slug + '@') and token[len(slug) + 1:])
+        for options in ({}, {'sync': True}, {'sync': True, 'full': True}):
+            self.state = app.load(app.HOME / 'state.json')
+            self.run_scan(**options)
+            self.assertEqual(self.state['repos'][key]['scope_hold'], token)
+            self.publish.assert_not_called()
+        return token
+
+    def check_name_reuse(self, slug, renamed=False):
+        self.run_scan()
+        nodes = {}
+        if renamed:
+            # Process the renamed original first to catch in-place history updates.
+            nodes['repo-1'] = dict(self.item, nameWithOwner='example/renamed')
+        nodes['repo-2'] = node(id='repo-2', nameWithOwner=slug, latestRelease=publication())
+        self.inventory.return_value = nodes
+        self.changes.side_effect = lambda item, *_: CHANGES if item['id'] == 'repo-2' else {}
+        self.assert_persistent_hold('repo-2', slug)
+
+    def test_same_name_different_id_needs_confirmation(self):
+        self.check_name_reuse(SLUG)
+
+    def test_case_variant_different_id_needs_confirmation(self):
+        self.check_name_reuse('example/Scores')
+
+    def test_new_id_reuses_renamed_repository_name(self):
+        self.check_name_reuse(SLUG, renamed=True)
+
+    def test_confirmation_is_specific_to_one_return_from_manual(self):
+        self.changes.side_effect = lambda item, row, files, cfg: {} if SLUG in cfg['manual'] else CHANGES
+        self.cfg['manual'] = [SLUG]
+        self.run_scan()
+        self.cfg['manual'] = []
+        self.run_scan()
+        first = self.current['scope_hold']
+        self.cfg['confirmed'] = {'repo-1': first}
+        self.run_scan()
+        self.assertFalse(self.current.get('scope_hold'))
+        self.assertEqual(self.current['changes'], sorted(CHANGES))
+
+        self.cfg['manual'] = [SLUG]
+        self.run_scan()
+        self.cfg['manual'] = []
+        second = self.assert_persistent_hold('repo-1', SLUG)
+        self.assertNotEqual(second, first)
+        self.cfg['confirmed'] = {'repo-1': SLUG}
+        self.run_scan(sync=True)
+        self.assertEqual(self.current['scope_hold'], second)
+        self.publish.assert_not_called()
+
+    def test_same_id_returns_after_absence_needs_confirmation(self):
+        # Keep the release and commit unchanged to exercise the signature cache.
+        self.changes.return_value = CHANGES
+        self.run_scan()
+        self.inventory.return_value = {}
+        self.run_scan()
+        self.state = app.load(app.HOME / 'state.json')
+        self.inventory.return_value = {'repo-1': self.item}
+        self.assert_persistent_hold('repo-1', SLUG)
+
     def test_missing_policy_disables_writes(self):
         app.CONF.mkdir(exist_ok=True)
         (app.CONF/'automation.toml').write_text('account="example"' + chr(10) + 'open_pr=true')

@@ -7,6 +7,7 @@ import hashlib
 import json
 import os
 import re
+import secrets
 import subprocess
 import sys
 import tempfile
@@ -169,6 +170,23 @@ def record(state):
     save(HOME/'dashboard/index.html',portfolio_report.render(state))
 
 
+def guard_scope(key, old, row, cfg, previous_id):
+    """Require a fresh acknowledgement for this ID, name and eligibility transition."""
+    slug = row['slug']
+    restricted = row['kind'] != 'project' or slug in cfg.get('manual', [])
+    row['restricted'] = restricted
+    if restricted:
+        return
+    changed = (previous_id is not None and previous_id != key) or (old and (
+        old.get('missing') or old.get('slug') != slug or old.get('kind') != row['kind']
+        or old.get('restricted', old.get('kind') != 'project') != restricted))
+    hold = old.get('scope_hold')
+    if changed or (hold and not re.fullmatch(re.escape(slug) + '@[0-9a-f]{32}', hold)):
+        row['scope_hold'] = slug + '@' + secrets.token_hex(16)
+    elif hold and cfg.get('confirmed', {}).get(key) != hold:
+        row['scope_hold'] = hold
+
+
 def run(cfg, state, sync=False, only=None, full=False, credit=False):
     if only is not None and not valid_slug(only):
         raise ValueError('Specify a nonempty owner/repository')
@@ -182,7 +200,15 @@ def run(cfg, state, sync=False, only=None, full=False, credit=False):
         state['errors'] = ['Inventory unavailable. Prior results retained. '+str(exc)[:160]]
         record(state)
         raise
-    state['errors'] += ['No longer in scope · '+repos[i]['slug'] for i in repos.keys()-nodes.keys()]
+    # Remember names across renames. Capture the old index before processing any
+    # row so that a rename and a same-name replacement are order independent.
+    names = state.setdefault('name_owners', {})
+    for key, prior in repos.items():
+        names.setdefault(prior['slug'].casefold(), key)
+    previous_names = names.copy()
+    for key in repos.keys() - nodes.keys():
+        repos[key]['missing'] = True
+        state['errors'].append('No longer in scope · '+repos[key]['slug'])
     seen=0
     for key,item in nodes.items():
         slug=item['nameWithOwner']
@@ -193,33 +219,35 @@ def run(cfg, state, sync=False, only=None, full=False, credit=False):
         seen+=1
         old = repos.get(key,{})
         row=make_row(item,cfg)
-        binding=media.get(slug,{})
-        signature=digest([VERSION,item,cfg,binding,baseline.get('heads',{}).get(slug),baseline.get('videos'),now.strftime('%Y-%m')])
+        previous_id = previous_names.get(slug.casefold())
+        names[slug.casefold()] = key
+        guard_scope(key, old, row, cfg, previous_id)
+        # A replacement must not inherit another repository's comparison commit
+        # or media. Resume the binding only after the local baseline is updated.
+        original = baseline.get('heads', {}).get(slug)
+        if previous_id not in (None, key) or ('replaced_baseline' in old and old['replaced_baseline'] == original):
+            row['replaced_baseline'] = original
+        review_base = {} if 'replaced_baseline' in row else baseline
+        binding = {} if 'replaced_baseline' in row else media.get(slug, {})
+        signature=digest([VERSION,item,cfg,binding,original,baseline.get('videos'),now.strftime('%Y-%m')])
         pr=old.get('pr')
         same = old.get('signature')==signature and old.get('status')!='ERROR'
-        if same and not full and not pr and not (sync and old.get('changes')):
+        if (same and not full and not pr and not old.get('missing')
+                and old.get('scope_hold') == row.get('scope_hold') and not (sync and old.get('changes'))):
             continue
-        restricted = row['kind']!='project' or slug in cfg.get('manual',[])
-        row['restricted']=restricted
-        previous_restriction=old.get('restricted',old.get('kind')!='project')
-        identity_changed = old and (old.get('slug')!=slug or previous_restriction!=restricted
-                                    or old.get('kind')!=row['kind'])
-        if not restricted and (identity_changed or old.get('scope_hold')):
-            row['scope_hold']=old.get('scope_hold') or old.get('slug',slug)
-            if (not identity_changed and cfg.get('confirmed',{}).get(key)==slug
-                    and old.get('scope_hold') and old.get('slug')==slug):
-                row.pop('scope_hold')
+        restricted = row['restricted']
         if pr:
             row['pr']=pr
             row['submitted']=old.get('submitted')
         try:
             if pr and row['kind']=='project':
                 pr=row['pr']=pr_status(slug,pr)
-            changes = inspect(item,old,row,cfg,baseline,binding)
+            changes = inspect(item,old,row,cfg,review_base,binding)
             row['signature']=signature
             if row.get('scope_hold'):
                 row['status']='REVIEW'
-                row['notes'].append('Confirm changed repository identity or scope · '+key)
+                row['notes'].append('Verify repository ID and scope before adding to [confirmed] · '
+                                    + json.dumps(key) + ' = ' + json.dumps(row['scope_hold']))
             if changes and sync:
                 if cfg.get('open_pr') is not True or row['kind']!='project':
                     raise RuntimeError('PR writes disabled')
@@ -242,9 +270,9 @@ def run(cfg, state, sync=False, only=None, full=False, credit=False):
             if row['status']=='OK':
                 row['checked_head']=row['head']
             else:
-                row['checked_head']=old.get('checked_head') or baseline.get('heads',{}).get(slug)
+                row['checked_head']=old.get('checked_head') or review_base.get('heads',{}).get(slug)
         except Exception as exc:
-            row.update(status='ERROR',checked_head=old.get('checked_head') or baseline.get('heads',{}).get(slug),notes=row['notes']+[str(exc)[:240]])
+            row.update(status='ERROR',checked_head=old.get('checked_head') or review_base.get('heads',{}).get(slug),notes=row['notes']+[str(exc)[:240]])
             state['errors'].append(slug+' · '+str(exc)[:200])
         repos[key]=row
         print(row['status'],slug,row['release'],row['notes'][:2],flush=True)

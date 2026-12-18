@@ -66,7 +66,11 @@ python3 -B scripts/portfolio.py sync --open-pr --repo OWNER/REPO
 
 Omit --repo only for a deliberate full batch. The controller updates existing, verifiable release badges and links, CFF fields, and matching APA and BibTeX blocks. It skips ambiguous text, custom release lines, unpublished tags and previews. Check the proposed date convention. Historical rows stay intact. Review feature descriptions, translations and screenshots separately.
 
-The controller tracks each PR and commit. It refuses to take over unknown branches, overwrite human edits or merge. A closed PR suppresses resubmission for the same tag. After an interrupted write, inspect the branch and PR on GitHub before taking further action. Changing account, visibility, repository identity or scope may require local confirmation. After verifying a rename or renewed eligibility, record the current node ID and repository name in a [confirmed] table in exceptions.toml and scan again. Remove that confirmation after use.
+The controller tracks each PR and commit. It refuses to take over unknown branches, overwrite human edits or merge. A closed PR suppresses resubmission for the same tag. After an interrupted write, inspect the branch and PR on GitHub before taking further action. Changing account, visibility, repository identity or scope may require local confirmation. If a repository returns after an absence, changes name or eligibility, or takes over an old name, automatic proposals for that repository pause. A name alone cannot release the hold.
+
+1. Run the plan command. Verify the owner, repository, visibility and immutable ID on GitHub. For example, use gh api repos/OWNER/REPO --jq '[.full_name,.node_id,.visibility]'. Check the release line and local scope exceptions.
+2. Only if you want to resume corrections, add the exact ID and confirmation value printed in the plan under [confirmed] in exceptions.toml. Each value contains the current name and a unique suffix. Use one entry per ID.
+3. Run a read-only scan and verify the plan. Remove the used entry. A later change requires a new confirmation. A replacement project needs its own baseline and media review.
 
 ## Schedule and recover
 

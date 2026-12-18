@@ -2,6 +2,12 @@
 
 Release dates use Asia/Taipei. See [GitHub Releases](https://github.com/lzhs1995/github-portfolio-maintainer/releases) for downloads.
 
+## 0.2.1 · 2026-12-18
+
+- Pause automatic proposals when a repository disappears and returns or a different repository takes over its name.
+- Require a new, single-use confirmation for each change in identity or eligibility. Old name-only confirmations no longer release a hold.
+- Keep a replacement repository separate from the previous project's review baseline and media.
+
 ## 0.2.0 · 2026-12-18
 
 - Discover public repositories, group changes since the last review and flag media that may need attention.
